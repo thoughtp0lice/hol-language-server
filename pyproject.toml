@@ -45,15 +45,16 @@ ignore = ["I001"]
 
 [tool.pytest.ini_options]
 # The repository root on the path, the same as server.py and lsp_server.py
-# put their own directory there, so `core` imports; tests/ for the fixture paths.
-pythonpath = [".", "tests"]
+# put their own directory there, so `core` imports; tests/ for the fixture paths;
+# tests/syntax/ for the OCaml syntax helpers.
+pythonpath = [".", "tests", "tests/syntax"]
 testpaths = ["tests"]
 
 [tool.pyright]
 include = ["."]
 exclude = ["**/.*", "**/__pycache__", "_work"]
 # The same paths as [tool.pytest.ini_options].
-extraPaths = [".", "tests"]
+extraPaths = [".", "tests", "tests/syntax"]
 typeCheckingMode = "standard"
 reportUnusedCallResult = "none"
 # Every parameter and return carries a type.

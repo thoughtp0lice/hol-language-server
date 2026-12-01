@@ -2,6 +2,10 @@
 
 What the parser still gets wrong. Setup: [README](../README.md).
 
+- OCaml syntax the parser misreads, one case per form of the OCaml 5.5 manual: the cases marked `known:` in [`tests/syntax/cases/`](../tests/syntax/cases/categories.txt), with the reason on each.
+  - Among them: `module rec`, functors with several or no parameters, quoted strings `{|...|}`, a string inside a comment, an `object ... end` inside a `struct`, `open!`, `open struct`, `(type t)` and `(module X : S)` parameters, or-patterns, and the name after `as`.
+  - Two come from HOL Light itself: a capitalized name before parameters is read as a function (`let MY_TAC (asl, w) = ...`), so OCaml constructor patterns are misread; and a backquote opens a term, so polymorphic variants (`` `A ``) hide the code after them.
+
 - Two definitions with no `;;` between them are sometimes read as one.
   - This happens when the second is indented deeper than the first, or when its `let` is followed by a matching `in` before the next `;;`.
   - In HOL Light about 90 definitions at the start of a line are still missed, mostly `let _ = ...`.

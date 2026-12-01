@@ -11,50 +11,13 @@ from hol_language_server_core.database import Database
 from hol_language_server_core.parser import (
     CustomCommands,
     DefinitionType,
-    OpenDecl,
     Parser,
     TokenType,
     parse_text,
 )
 from hol_language_server_core.service import HolLanguageService
-from hol_language_server_core.text import TextDoc
-from hol_language_server_core.util import difference, filter_map, read_text
-
-
-def read_doc(*parts: str) -> TextDoc:
-    path = os.path.join(EXAMPLES, *parts)
-    with open(path, encoding="utf-8") as handle:
-        return TextDoc(path, handle.read())
-
-
-def test_parser_definitions_hl():
-    doc = read_doc("definitions.hl")
-    result = parse_text(doc.text, doc.path, CustomCommands())
-    assert len(result.definitions) == 36
-    assert len(result.dependencies) == 1
-    assert len(result.modules) == 0
-    assert result.global_module.open_decls == []
-    assert (
-        len([d for d in result.definitions if d.def_type == DefinitionType.theorem])
-        == 1
-    )
-
-
-def test_parser_modules_hl():
-    doc = read_doc("modules.hl")
-    result = parse_text(doc.text, doc.path, CustomCommands())
-    # vscode-hol-light finds 5: newMap1 and exists1 follow a `type`
-    # item which is not ended by `;;`.
-    assert len(result.definitions) == 7
-    assert len(result.dependencies) == 0
-    assert len(result.modules) == 6
-    assert result.global_module.open_decls == [OpenDecl("Utils", 523, 533)]
-    mods = result.modules
-    assert [m.full_name for m in mods] == [
-        "Utils", "Utils.Pair", "Utils.List", "Utils.Substlist", "Mmap", "Mmap.Make",
-    ]
-    assert mods[0].modules == [mods[1], mods[2], mods[3]]
-    assert all(mods[i + 1].start > mods[i].start for i in range(len(mods) - 1))
+from hol_language_server_core.text import Position, Range, TextDoc
+from hol_language_server_core.util import difference, filter_map, get_word_at_position, read_text
 
 
 def parse_names(text: str, custom: CustomCommands | None = None) -> list[str]:
@@ -112,41 +75,6 @@ def test_numeric_literals_are_not_identifiers():
             tokens.append(token.value)
         token = parser.next_token()
     assert tokens == []
-
-
-def test_database_definitions_hl_and_dependencies():
-    doc = read_doc("definitions.hl")
-    database = Database()
-    database.index_document_with_dependencies(doc, HOL, ["."], True, CustomCommands())
-    dep_path = os.path.join(EXAMPLES, "modules.hl")
-    examples = {doc.path, dep_path}
-    # 38 in vscode-hol-light (see modules.hl above).
-    assert len({d.name for ds in database._definition_index.values() for d in ds
-                if d.get_file_path() in examples}) == 40
-    assert len({m.name for ms in database._module_index.values() for m in ms
-                if m.get_file_path() in examples}) == 6
-    assert {p for p in database.all_dependencies(doc.path)
-            if not database.is_base_hol_light_file(p)} == examples
-    _, mods = database.find_definitions_and_modules("Utils", doc.path, 0)
-    [utils_mod] = mods
-    all_deps = database.all_dependencies(doc.path)
-    assert len(database.find_definitions("x", all_deps, True, set())) == 2
-    assert database.find_definitions("const", all_deps, True, set()) == []
-    assert (
-        len(database.find_definitions("const", all_deps, True, {utils_mod})) == 1
-    )
-    assert database.find_definitions_and_modules("Pair", dep_path, 509) == ([], set())
-    assert database.find_definitions_and_modules("Pair", dep_path, 536) == (
-        [],
-        {utils_mod.modules[0]},
-    )
-
-
-def test_filter_map_and_difference():
-    assert filter_map([1, 2, 3, 4, 5], lambda x: x * 2 if x % 2 == 0 else None) == [4, 8]
-    assert filter_map([1, 2, 3, 4, 5], lambda x: None if x == 3 else x * 2) == [2, 4, 8, 10]
-    assert difference({1, 2, 3, 4}, [3, 4, 5]) == [1, 2]
-    assert difference([1, 2, 3], {1, 2, 3}) == []
 
 
 def example_service() -> HolLanguageService:
@@ -216,3 +144,96 @@ def test_non_utf8_text_is_replaced_with_a_warning(tmp_path: Path, caplog: pytest
     with caplog.at_level(logging.WARNING, logger="hol_language_server_core.util"):
         assert read_text(str(path)) == "let x = 1;; (* caf\ufffd *)\r\n"
     assert "is not valid UTF-8" in caplog.text
+
+
+# The tests of src/test/suite/database.test.ts and util.test.ts, ported from
+# vscode-hol-light (https://github.com/hol-light-family/vscode-hol-light,
+# commit 4840100, MIT License, Copyright (c) 2018 Alexey Solovyev). Each test
+# names the file and lines it ports.
+# Not ported: cancelPreviousCall (VS Code cancellation tokens), escapeMarkdown
+# and findDefinitionsAndModulesWithPrefix (no counterpart here).
+
+
+def read_doc(name: str) -> TextDoc:
+    path = os.path.join(EXAMPLES, name)
+    with open(path, encoding="utf-8") as handle:
+        return TextDoc(path, handle.read())
+
+
+# src/test/suite/database.test.ts:12-39
+def test_database_definitions_hl():
+    doc = read_doc("definitions.hl")
+    database = Database()
+    # vscode-hol-light indexes with no HOL Light directory; here one is
+    # required, so its base files are left out of the counts below.
+    database.index_document_with_dependencies(doc, HOL, ["."], True, CustomCommands())
+    dep_path = os.path.join(EXAMPLES, "modules.hl")
+    examples = {doc.path, dep_path}
+    # vscode-hol-light expects 38, two fewer for the reason in
+    # tests/syntax/test_syntax.py::test_parser_modules_hl.
+    assert len({d.name for ds in database._definition_index.values() for d in ds
+                if d.get_file_path() in examples}) == 40
+    assert len({m.name for ms in database._module_index.values() for m in ms
+                if m.get_file_path() in examples}) == 6
+    all_deps = database.all_dependencies(doc.path)
+    assert {p for p in all_deps if not database.is_base_hol_light_file(p)} == examples
+    _, mods = database.find_definitions_and_modules("Utils", doc.path, 0)
+    [utils_mod] = mods
+    assert len(database.find_definitions("x", all_deps, True, set())) == 2
+    assert database.find_definitions("const", all_deps, True, set()) == []
+    assert len(database.find_definitions("const", all_deps, True, {utils_mod})) == 1
+    dep_doc = read_doc("modules.hl")
+    assert database.find_definitions_and_modules(
+        "Pair", dep_path, dep_doc.offset_at(Position(40, 0))
+    ) == ([], set())
+    assert database.find_definitions_and_modules(
+        "Pair", dep_path, dep_doc.offset_at(Position(43, 0))
+    ) == ([], {utils_mod.modules[0]})
+
+
+# src/test/suite/util.test.ts:8-32
+def test_filter_map():
+    assert filter_map([1, 2, 3, 4, 5], lambda x: x * 2 if x % 2 == 0 else None) == [4, 8]
+    assert filter_map([1, 3, 5], lambda x: x * 2 if x % 2 == 0 else None) == []
+    assert filter_map([1, 2, 3, 4, 5], lambda x: None if x == 3 else x * 2) == [2, 4, 8, 10]
+    assert filter_map(list[int](), lambda x: x * 2) == []
+
+
+# src/test/suite/util.test.ts:34-69
+def test_difference():
+    assert difference({1, 2, 3, 4}, [3, 4, 5]) == [1, 2]
+    assert difference([1, 2, 3], []) == [1, 2, 3]
+    assert difference([1, 2, 3], {1, 2, 3}) == []
+    assert difference({1, 2, 3, 4}, {3, 4, 5}) == [1, 2]
+    assert difference([], []) == []
+
+
+def word_at(line: int, character: int) -> tuple[str, Range] | tuple[None, None]:
+    return get_word_at_position(read_doc("definitions.hl"), Position(line, character))
+
+
+def span(line: int, start: int, end: int) -> Range:
+    return Range(Position(line, start), Position(line, end))
+
+
+# src/test/suite/util.test.ts:149-159
+def test_word_at_position_standard():
+    assert word_at(12, 2) == ("needs", span(12, 0, 5))
+    assert word_at(7, 40) == ("Pmap.compare", span(7, 31, 43))
+
+
+# src/test/suite/util.test.ts:161-171
+def test_word_at_position_operator():
+    assert word_at(2, 6) == ("::", span(2, 6, 8))
+    assert word_at(2, 7) == ("::", span(2, 6, 8))
+
+
+# src/test/suite/util.test.ts:173-185
+def test_word_at_position_none():
+    assert word_at(1, 4) == (None, None)
+    assert word_at(5, 0) == (None, None)
+
+
+# src/test/suite/util.test.ts:187-192
+def test_word_at_position_end_of_line():
+    assert word_at(24, 56) == ("in", span(24, 54, 56))

@@ -14,7 +14,7 @@ uv tool install -e .
 
 This puts two commands on PATH (in `~/.local/bin`): `hol-language-server`, the language server, and `hol-light-code-mcp`, the MCP server. With `-e` they run the checkout itself, so edits apply without reinstalling.
 
-For development, `uv sync` creates `.venv` from `uv.lock`; `uv run pytest` runs the tests and `basedpyright --pythonpath .venv/bin/python` the type check.
+For development, `uv sync` creates `.venv` from `uv.lock`; `uv run pytest` runs the tests and `basedpyright --pythonpath .venv/bin/python` the type check. With OCaml 5.5 or later on PATH, including compiler-libs (as an opam switch has), the syntax tests in `tests/syntax/` also check their expected results against OCaml's own parser, and `uv run python tests/syntax/ocaml_oracle.py DIR` compares the parser with it on any directory of `.ml` files (`--hol` for HOL Light sources: crashes, warnings and times only). `uv run python tests/syntax/stress_corpora.py` runs that comparison on the OCaml compiler, ocamlformat and Flyspeck at pinned commits (`--help` for local HOL Light and s2n-bignum checkouts); it is not part of the test suite.
 
 ## Configuration
 
